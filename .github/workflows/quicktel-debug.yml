@@ -1,0 +1,87 @@
+name: QuickTel debug
+on:
+  push:
+    branches: [quicktel-debug-ci]
+  workflow_dispatch:
+    inputs:
+      use_credentials:
+        description: Embed Telegram secrets in APK (private repositories only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Prepare Android and pinned dependencies
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;27.2.12479018' 'ndk;28.2.13676358'
+          git submodule update --init --recursive --checkout --depth=1 --jobs=4
+      - name: Prepare private debug resources
+        if: inputs.use_credentials
+        env:
+          TELEGRAM_API_ID: ${{ github.event.repository.private && secrets.TELEGRAM_API_ID || '' }}
+          TELEGRAM_API_HASH: ${{ github.event.repository.private && secrets.TELEGRAM_API_HASH || '' }}
+        run: |
+          umask 077
+          export QUICKTEL_DEBUG_RESOURCES="$(mktemp -d)"
+          python3 - <<'PY'
+          import os, pathlib, re
+          ident = os.environ["TELEGRAM_API_ID"]
+          digest = os.environ["TELEGRAM_API_HASH"]
+          if not (re.fullmatch("[1-9][0-9]{0,9}", ident) and int(ident) <= 2147483647 and re.fullmatch("[0-9a-fA-F]{32}", digest)):
+              raise SystemExit("Private repository and valid Telegram secrets required")
+          path = pathlib.Path(os.environ["QUICKTEL_DEBUG_RESOURCES"]) / "quicktel-api.properties"
+          path.write_text(f"id={ident}\nhash={digest}\n")
+          PY
+          echo "QUICKTEL_DEBUG_RESOURCES=$QUICKTEL_DEBUG_RESOURCES" >> "$GITHUB_ENV"
+      - name: Build and test
+        run: ./gradlew --no-daemon --max-workers=3 -PquicktelSkipHuawei :TMessagesProj:testDebugUnitTest :TMessagesProj_App:assembleAfatDebug
+      - name: Verify APK
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH"
+          mapfile -t files < <(find TMessagesProj_App/build/outputs/apk -name '*.apk')
+          test "${#files[@]}" = 1
+          cp "${files[0]}" QuickTel-debug.apk
+          unzip -tq QuickTel-debug.apk
+          apksigner verify --verbose QuickTel-debug.apk
+          zipalign -c -P 16 4 QuickTel-debug.apk
+          if [[ -n "${QUICKTEL_DEBUG_RESOURCES:-}" ]]; then
+            unzip -p QuickTel-debug.apk quicktel-api.properties | cmp -s - "$QUICKTEL_DEBUG_RESOURCES/quicktel-api.properties"
+          fi
+          sha256sum QuickTel-debug.apk > QuickTel-debug.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QuickTel-debug
+          path: |
+            QuickTel-debug.apk
+            QuickTel-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enable emulator acceleration
+        run: sudo chmod 0666 /dev/kvm
+      - name: Install and launch on Android 17
+        run: |
+          sdkmanager emulator 'system-images;android-37.0;google_apis;x86_64'
+          echo no | avdmanager create avd -n quicktel -k 'system-images;android-37.0;google_apis;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -avd quicktel -no-window -no-audio -no-snapshot -gpu software >/dev/null 2>&1 &
+          timeout 480 bash -c 'until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]]; do sleep 4; done'
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 37
+          adb install QuickTel-debug.apk
+          pkg=$(apkanalyzer manifest application-id QuickTel-debug.apk)
+          adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
+          sleep 10
+          adb shell pidof "$pkg"

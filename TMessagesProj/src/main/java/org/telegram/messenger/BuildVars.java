@@ -44,7 +44,25 @@ public class BuildVars {
     public static boolean SUPPORTS_PASSKEYS = true;
     public static boolean SUPPORTS_FPNV = true;
 
+    // Optional debug-only Java resource supplied by CI outside the source tree.
+    private static void loadDebugApiSettings() {
+        try (java.io.InputStream in = BuildVars.class.getResourceAsStream("/quicktel-api.properties")) {
+            if (in == null) {
+                return;
+            }
+            java.util.Properties api = new java.util.Properties();
+            api.load(in);
+            APP_ID = Integer.parseInt(api.getProperty("id"));
+            APP_HASH = api.getProperty("hash");
+        } catch (java.io.IOException | IllegalArgumentException e) {
+            throw new IllegalStateException("Invalid debug API configuration");
+        }
+    }
+
     static {
+        if (BuildConfig.DEBUG) {
+            loadDebugApiSettings();
+        }
         if (ApplicationLoader.applicationContext != null) {
             SharedPreferences sharedPreferences = ApplicationLoader.applicationContext.getSharedPreferences("systemConfig", Context.MODE_PRIVATE);
             LOGS_ENABLED = DEBUG_VERSION || sharedPreferences.getBoolean("logsEnabled", DEBUG_VERSION);

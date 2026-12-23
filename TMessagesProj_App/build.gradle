@@ -104,6 +104,9 @@ android {
     }
 
     sourceSets.debug {
+        if (System.getenv("QUICKTEL_DEBUG_RESOURCES")) {
+            resources.srcDir System.getenv("QUICKTEL_DEBUG_RESOURCES")
+        }
         manifest.srcFile '../TMessagesProj/config/debug/AndroidManifest.xml'
     }
 
