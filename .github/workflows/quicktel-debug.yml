@@ -115,7 +115,8 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           image='system-images;android-37.0;aosp_atd;x86_64'
-          sdkmanager emulator "$image"
+          sdkmanager platform-tools emulator "$image"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo no | avdmanager create avd -n quicktel -k "$image"
       - name: Boot Android 17
         run: |
