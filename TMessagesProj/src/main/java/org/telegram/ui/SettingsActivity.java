@@ -537,7 +537,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
         subtitleView.setText(sb);
 
-        versionView.setText(getVersionName());
+        versionView.setText(getVersionName() + "\n" + getString(R.string.QuickTelAttribution));
     }
 
 

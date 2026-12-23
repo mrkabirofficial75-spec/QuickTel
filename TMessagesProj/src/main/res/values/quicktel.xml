@@ -1,7 +1,0 @@
-<resources>
-    <string name="QuickTelApiSample">Telegram rejected the sample API credentials. Install a QuickTel build configured with its own Telegram API ID and hash.</string>
-    <string name="QuickTelApiRejected">Telegram rejected this build’s API credentials. The app developer must check the API registration.</string>
-    <string name="QuickTelOffline">No network connection. Reconnect and try again.</string>
-    <string name="QuickTelProxy">QuickTel could not connect through your proxy. Check the proxy settings and try again.</string>
-    <string name="QuickTelTimeout">Telegram did not respond within a minute. Check your connection and any other signed-in Telegram devices before requesting another code.</string>
-</resources>

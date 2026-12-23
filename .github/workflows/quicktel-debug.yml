@@ -1,79 +1,70 @@
-name: QuickTel debug
+name: Quick Tel private ARM
 on:
   push:
-    branches: [quicktel-debug-ci]
-  workflow_dispatch:
-    inputs:
-      use_credentials:
-        description: Embed Telegram secrets in APK (private repositories only)
-        type: boolean
-        default: false
-
+    branches: [quick-tel-brand-arm]
+    paths: [.github/quick-tel-recipient.pem]
 permissions:
   contents: read
-
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Use hosted Android SDK with JDK 21
+      - name: Prepare Android SDK and pinned submodules
         run: |
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          df -h .
-      - name: Prepare Android and pinned dependencies
-        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;27.2.12479018' 'ndk;28.2.13676358'
           git submodule update --init --recursive --checkout --depth=1 --jobs=4
-      - name: Prepare private debug resources
-        if: inputs.use_credentials
+      - name: Validate registration without logging credentials
+        shell: python
         env:
-          TELEGRAM_API_ID: ${{ github.event.repository.private && secrets.TELEGRAM_API_ID || '' }}
-          TELEGRAM_API_HASH: ${{ github.event.repository.private && secrets.TELEGRAM_API_HASH || '' }}
+          API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: |
-          umask 077
-          export QUICKTEL_DEBUG_RESOURCES="$(mktemp -d)"
-          python3 - <<'PY'
-          import os, pathlib, re
-          ident = os.environ["TELEGRAM_API_ID"]
-          digest = os.environ["TELEGRAM_API_HASH"]
-          if not (re.fullmatch("[1-9][0-9]{0,9}", ident) and int(ident) <= 2147483647 and re.fullmatch("[0-9a-fA-F]{32}", digest)):
-              raise SystemExit("Private repository and valid Telegram secrets required")
-          path = pathlib.Path(os.environ["QUICKTEL_DEBUG_RESOURCES"]) / "quicktel-api.properties"
-          path.write_text(f"id={ident}\nhash={digest}\n")
-          PY
-          echo "QUICKTEL_DEBUG_RESOURCES=$QUICKTEL_DEBUG_RESOURCES" >> "$GITHUB_ENV"
-      - name: Build and test
+          import os, pathlib, re, tempfile
+          ident, digest = os.environ["API_ID"], os.environ["API_HASH"]
+          if not (re.fullmatch("[1-9][0-9]{0,9}", ident) and int(ident) <= 2147483647 and re.fullmatch("[a-fA-F0-9]{32}", digest)):
+              raise SystemExit("Missing or invalid app registration")
+          os.umask(0o077)
+          root = pathlib.Path(tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"]))
+          (root / "quicktel-api.properties").write_text(f"id={ident}\nhash={digest}\n")
+          with open(os.environ["GITHUB_ENV"], "a") as out:
+              print(f"QUICKTEL_DEBUG_RESOURCES={root}", file=out)
+      - name: Test and assemble ARM APK
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          ./gradlew --no-daemon --max-workers=3 -PquicktelSkipHuawei -PquicktelArmOnly :TMessagesProj:testDebugUnitTest :TMessagesProj_App:assembleAfatDebug
-      - name: Verify APK
+          ./gradlew --build-cache --no-daemon --max-workers=3 -PquicktelSkipHuawei -PquicktelArmOnly :TMessagesProj:testDebugUnitTest :TMessagesProj_App:assembleAfatDebug
+      - name: Summarize unit tests
+        shell: python
+        run: |
+          import glob, xml.etree.ElementTree as ET
+          suites = [ET.parse(p).getroot() for p in glob.glob('TMessagesProj/build/test-results/testDebugUnitTest/TEST-*.xml')]
+          counts = [sum(int(s.get(k, 0)) for s in suites) for k in ('tests', 'failures', 'errors', 'skipped')]
+          print("::notice::Tests, failures, errors, skipped " + str(counts))
+          if counts[0] < 52 or any(counts[1:]):
+              raise SystemExit("Unexpected test results")
+      - name: Verify and encrypt
         run: |
           set -euo pipefail
+          umask 077
           export PATH="$ANDROID_HOME/build-tools/36.0.0:$PATH"
-          mapfile -t files < <(find TMessagesProj_App/build/outputs/apk -name '*.apk')
-          test "${#files[@]}" = 1
-          cp "${files[0]}" QuickTel-debug.apk
-          unzip -tq QuickTel-debug.apk
-          abis=$(unzip -Z1 QuickTel-debug.apk | awk -F/ '$1 == "lib" && /[.]so$/ {print $2}' | sort -u)
+          apk=TMessagesProj_App/build/outputs/apk/afat/debug/app.apk
+          unzip -tq "$apk"
+          apksigner verify "$apk"
+          zipalign -c -P 16 4 "$apk"
+          abis=$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && /[.]so$/ {print $2}' | sort -u)
           [[ "$abis" == $'arm64-v8a\narmeabi-v7a' ]]
-          apksigner verify --verbose QuickTel-debug.apk
-          zipalign -c -P 16 4 QuickTel-debug.apk
-          if [[ -n "${QUICKTEL_DEBUG_RESOURCES:-}" ]]; then
-            unzip -p QuickTel-debug.apk quicktel-api.properties | cmp -s - "$QUICKTEL_DEBUG_RESOURCES/quicktel-api.properties"
-          fi
-          sha256sum QuickTel-debug.apk > QuickTel-debug.apk.sha256
+          unzip -p "$apk" quicktel-api.properties | cmp -s - "$QUICKTEL_DEBUG_RESOURCES/quicktel-api.properties"
+          echo "::notice::APK SHA256 $(sha256sum "$apk" | cut -d' ' -f1)"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$apk" -out QuickTel-debug.cms -recip .github/quick-tel-recipient.pem -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
       - uses: actions/upload-artifact@v6
         with:
-          name: QuickTel-debug
-          path: |
-            QuickTel-debug.apk
-            QuickTel-debug.apk.sha256
+          name: quick-tel-sealed
+          path: QuickTel-debug.cms
+          compression-level: 0
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1

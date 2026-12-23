@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="AppName">Quick Tel</string>
+    <string name="AppNameBeta">Quick Tel</string>
+    <string name="Page1Title">Quick Tel</string>
+    <string name="Page1Message">با **Quick Tel** سریع و امن پیام بفرستید.</string>
+    <string name="StartMessaging">شروع پیام‌رسانی</string>
+    <string name="YourNumber">شمارهٔ تلفن شما</string>
+    <string name="PhoneNumber">شمارهٔ تلفن</string>
+    <string name="StartText">کد کشور را بررسی کنید و شمارهٔ تلفن خود را وارد کنید.</string>
+    <string name="SentAppCodeTitle">پیام‌های خود را بررسی کنید</string>
+    <string name="SentAppCode">کد ورود را در دستگاه دیگری که به حساب متصل است بررسی کنید.</string>
+    <string name="SentSmsCodeTitle">کد ورود را وارد کنید</string>
+    <string name="TelegramVersion">Quick Tel برای اندروید %1$s</string>
+    <string name="QuickTelApiRejected">مشخصات API این نسخه پذیرفته نشد. با توسعه‌دهندهٔ Quick Tel تماس بگیرید.</string>
+    <string name="QuickTelOffline">اتصال شبکه برقرار نیست. پس از اتصال دوباره تلاش کنید.</string>
+    <string name="QuickTelProxy">اتصال Quick Tel از طریق پروکسی برقرار نشد. تنظیمات پروکسی را بررسی کنید.</string>
+    <string name="QuickTelTimeout">تا یک دقیقه پاسخی دریافت نشد. پیش از درخواست مجدد کد، شبکه و سایر دستگاه‌های متصل به حساب را بررسی کنید.</string>
+    <string name="QuickTelAttribution">برنامهٔ غیررسمی با استفاده از API تلگرام، بر پایهٔ تلگرام برای اندروید، با مجوز GPL نسخهٔ ۲ یا بالاتر.</string>
+</resources>

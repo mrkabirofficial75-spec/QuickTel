@@ -92,12 +92,12 @@ public class Localization {
                 final ArrayList<Map.Entry<String, String>> entries = new ArrayList<>(localization.entrySet());
                 Collections.sort(entries, Comparator.comparingInt(a -> a.getKey().hashCode()));
                 for (Map.Entry<String, String> entry : entries) {
-                    localizations.append(entry.getKey().hashCode(), entry.getValue());
+                    localizations.append(entry.getKey().hashCode(), ClientBrand.localize(entry.getKey(), entry.getValue()));
                 }
                 return this;
             }
             for (Map.Entry<String, String> entry : localization.entrySet()) {
-                localizations.put(entry.getKey().hashCode(), entry.getValue());
+                localizations.put(entry.getKey().hashCode(), ClientBrand.localize(entry.getKey(), entry.getValue()));
             }
             return this;
         }
