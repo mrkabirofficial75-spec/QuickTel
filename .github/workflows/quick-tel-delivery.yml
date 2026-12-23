@@ -1,19 +1,25 @@
-name: Retire temporary Quick Tel delivery
+name: Quick Tel sealed delivery
 on:
   push:
     branches: [quick-tel-brand-arm]
     paths: [.github/workflows/quick-tel-delivery.yml]
 permissions:
-  actions: write
+  actions: read
+  contents: write
 jobs:
-  cleanup:
+  transfer:
     runs-on: ubuntu-latest
     steps:
-      - name: Delete only the specified sealed artifact
+      - name: Fetch and authenticate the existing encrypted archive
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/17694934957"
-          test "$(gh api "$artifact" --jq .workflow_run.id)" = "51411045980"
-          test "$(gh api "$artifact" --jq .name)" = "quick-tel-sealed-retry"
-          gh api --method DELETE "$artifact"
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17695546487/zip" > sealed.zip
+          echo 'c76723b89b1c66eb69df70daf517ccf420e7a1c5ead906c44009fde3cf76de9f  sealed.zip' | sha256sum -c -
+          split -b 32M -d sealed.zip sealed.part-
+      - name: Stage ciphertext only in an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create qt-transfer-17695546487 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Temporary sealed delivery 17695546487" --notes "Encrypted transport only. Do not publish." sealed.part-*
