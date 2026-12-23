@@ -1,0 +1,29 @@
+name: Quick Tel sealed delivery
+on:
+  push:
+    branches: [quick-tel-brand-arm]
+    paths: [.github/workflows/quick-tel-delivery.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51405474777
+          artifact-ids: 17695546487
+          merge-multiple: true
+      - name: Check encrypted envelope structure
+        run: |
+          test -s QuickTel-debug.cms
+          openssl cms -cmsout -inform DER -in QuickTel-debug.cms -noout
+      - uses: actions/upload-artifact@v6
+        with:
+          name: quick-tel-sealed-retry
+          path: QuickTel-debug.cms
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
