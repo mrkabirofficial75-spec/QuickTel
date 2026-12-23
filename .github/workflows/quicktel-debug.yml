@@ -14,6 +14,7 @@ permissions:
 
 jobs:
   apk:
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, '[verify-apk]')
     runs-on: ubuntu-latest
     timeout-minutes: 330
     steps:
@@ -75,17 +76,72 @@ jobs:
             QuickTel-debug.apk.sha256
           if-no-files-found: error
           retention-days: 7
-      - name: Enable emulator acceleration
-        run: sudo chmod 0666 /dev/kvm
-      - name: Install and launch on Android 17
+
+  android17:
+    needs: apk
+    if: always() && (needs.apk.result == 'success' || needs.apk.result == 'skipped')
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Select build for Android test
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE: ${{ needs.apk.result == 'skipped' }}
         run: |
-          sdkmanager emulator 'system-images;android-37.0;google_apis;x86_64'
-          echo no | avdmanager create avd -n quicktel -k 'system-images;android-37.0;google_apis;x86_64'
-          "$ANDROID_HOME/emulator/emulator" -avd quicktel -no-window -no-audio -no-snapshot -gpu software >/dev/null 2>&1 &
-          timeout 480 bash -c 'until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]]; do sleep 4; done'
+          run=$GITHUB_RUN_ID
+          if [[ "$REUSE" == true ]]; then
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=QuickTel-debug" \
+              --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "quicktel-debug-ci" and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id')
+          fi
+          [[ "$run" =~ ^[0-9]+$ ]]
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v7
+        with:
+          name: QuickTel-debug
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.build.outputs.run }}
+      - name: Validate downloaded APK
+        run: |
+          sha256sum -c QuickTel-debug.apk.sha256
+          echo "::notice::$(sha256sum QuickTel-debug.apk)"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify QuickTel-debug.apk
+      - name: Prepare Android 17 test device
+        run: |
+          sudo chown "$(id -un)" /dev/kvm
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          image='system-images;android-37.0;aosp_atd;x86_64'
+          sdkmanager emulator "$image"
+          echo no | avdmanager create avd -n quicktel -k "$image"
+      - name: Boot Android 17
+        run: |
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd quicktel -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          for i in {1..180}; do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              echo "::error::$(tail -n 5 "$RUNNER_TEMP/emulator.log" | tr '\n' ' ')"
+              exit 1
+            fi
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then
+              break
+            fi
+            sleep 4
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
           test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 37
-          adb install QuickTel-debug.apk
-          pkg=$(apkanalyzer manifest application-id QuickTel-debug.apk)
+      - name: Install verified APK
+        run: adb install QuickTel-debug.apk
+      - name: Launch and check foreground activity
+        run: |
+          pkg=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging QuickTel-debug.apk | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p")
+          test -n "$pkg"
           adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1
-          sleep 10
+          sleep 15
           adb shell pidof "$pkg"
+          adb shell dumpsys activity activities > "$RUNNER_TEMP/activities"
+          grep -E 'topResumedActivity|mResumedActivity' "$RUNNER_TEMP/activities" | grep -F "$pkg/"
