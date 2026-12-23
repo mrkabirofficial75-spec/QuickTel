@@ -1,0 +1,26 @@
+name: Quick Tel API configuration
+on:
+  push:
+    branches: [quick-tel-brand-arm]
+    paths: [.github/workflows/quick-tel-config.yml]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Telegram API secret presence and syntax
+        env:
+          API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        shell: python
+        run: |
+          import os, re, sys
+          ident = os.environ.get("API_ID", "")
+          digest = os.environ.get("API_HASH", "")
+          if not ident or not digest:
+              print("::error::One or both Telegram API secrets are unavailable")
+              sys.exit(1)
+          if not (re.fullmatch("[1-9][0-9]{0,9}", ident) and int(ident) <= 2147483647 and re.fullmatch("[0-9a-fA-F]{32}", digest)):
+              print("::error::Telegram API configuration format is invalid")
+              sys.exit(1)
