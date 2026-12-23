@@ -158,7 +158,7 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
         logoDrawable.setBounds(0, dp(8.666f), dp(115), dp(35));
         SpannableStringBuilder ssb = new SpannableStringBuilder(LocaleController.getString(R.string.Page1Title));
         ssb.setSpan(new ImageSpan(logoDrawable), 0, ssb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        titles[0] = ssb;
+        titles[0] = org.telegram.messenger.BuildConfig.DEBUG ? LocaleController.getString(R.string.AppName) : ssb;
 
 
         actionBar.setAddToContainer(false);

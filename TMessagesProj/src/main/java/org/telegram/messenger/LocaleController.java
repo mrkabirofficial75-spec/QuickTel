@@ -4781,6 +4781,12 @@ public class LocaleController {
 
     @Nullable
     private String getStringV2(String key, @StringRes int stringRes, String fallback) {
+        // Language packs describe Telegram's service, but must not rename this client.
+        if (BuildConfig.DEBUG && (stringRes == R.string.AppName || stringRes == R.string.AppNameBeta
+                || stringRes == R.string.Page1Title || "AppName".equals(key) || "AppNameBeta".equals(key)
+                || "Page1Title".equals(key))) {
+            return "QuickTel";
+        }
         final Context context = ApplicationLoader.applicationContext;
         String value;
 

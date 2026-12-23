@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application
+        android:icon="@mipmap/quicktel"
+        android:roundIcon="@mipmap/quicktel"
+        android:label="@string/quicktel_label"
+        tools:replace="android:icon,android:roundIcon,android:label" />
+</manifest>

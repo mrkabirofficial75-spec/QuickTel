@@ -1,0 +1,4 @@
+<resources>
+    <string name="quicktel_label" translatable="false">QuickTel</string>
+    <color name="quicktel_background">#082C43</color>
+</resources>

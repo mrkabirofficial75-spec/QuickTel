@@ -2024,6 +2024,16 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private boolean ignoreOnPhoneChange = false;
         private boolean ignoreOnPhoneChangePaste = false;
         private boolean nextPressed = false;
+        private int phoneAttempt;
+        private Runnable phoneTimeout;
+
+        private void clearPhoneTimeout() {
+            phoneAttempt++;
+            if (phoneTimeout != null) {
+                AndroidUtilities.cancelRunOnUIThread(phoneTimeout);
+                phoneTimeout = null;
+            }
+        }
         private boolean confirmedNumber = false;
 
         private int titleClickCount = 0;
@@ -2878,6 +2888,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
         @Override
         public void onCancelPressed() {
+            clearPhoneTimeout();
             nextPressed = false;
         }
 
@@ -2904,10 +2915,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 return;
             }
 
-            TelephonyManager tm = (TelephonyManager) ApplicationLoader.applicationContext.getSystemService(Context.TELEPHONY_SERVICE);
-            if (BuildVars.DEBUG_VERSION) {
-                FileLog.d("sim status = " + tm.getSimState());
-            }
+            // A cancelled optional call-log prompt can leave manual sign-in waiting forever.
+            // The code settings below still check actual grants for each call feature.
+            final boolean promptForCalls = checkPermissions && !(BuildConfig.DEBUG && activityMode == MODE_LOGIN);
             if (codeField.length() == 0 || phoneField.length() == 0) {
                 onFieldError(phoneOutlineView, false);
                 return;
@@ -2957,7 +2967,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                 allowReadCallLog = true;
                                 allowReadPhoneNumbers = true;
                             }
-                            if (checkPermissions) {
+                            if (promptForCalls) {
                                 permissionsItems.clear();
                                 if (!allowCall) {
                                     permissionsItems.add(Manifest.permission.READ_PHONE_STATE);
@@ -3034,7 +3044,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     allowReadPhoneNumbers = getParentActivity().checkSelfPermission(Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED;
                 }
-                if (checkPermissions) {
+                if (promptForCalls) {
                     permissionsItems.clear();
                     if (!allowCall) {
                         permissionsItems.add(Manifest.permission.READ_PHONE_STATE);
@@ -3122,10 +3132,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             TLRPC.TL_codeSettings settings = new TLRPC.TL_codeSettings();
             settings.allow_flashcall = simcardAvailable && allowCall && allowCancelCall && allowReadCallLog;
             settings.allow_missed_call = simcardAvailable && allowCall;
-            settings.allow_app_hash = settings.allow_firebase = PushListenerController.GooglePushListenerServiceProvider.INSTANCE.hasServices();
-            if (forceDisableSafetyNet || TextUtils.isEmpty(BuildVars.SAFETYNET_KEY)) {
-                settings.allow_firebase = false;
-            }
+            // The bundled SMS hash and Firebase registration belong to the upstream client.
+            settings.allow_app_hash = !BuildConfig.DEBUG && PushListenerController.GooglePushListenerServiceProvider.INSTANCE.hasServices();
+            settings.allow_firebase = settings.allow_app_hash && !forceDisableSafetyNet && !TextUtils.isEmpty(BuildVars.SAFETYNET_KEY);
 
             ArrayList<TLRPC.TL_auth_authorization> loginTokens = AuthTokensHelper.getSavedLogInTokens();
             if (loginTokens != null) {
@@ -3135,9 +3144,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     }
                     if (settings.logout_tokens == null) {
                         settings.logout_tokens = new ArrayList<>();
-                    }
-                    if (BuildVars.DEBUG_VERSION) {
-                        FileLog.d("login token to check " + new String(loginTokens.get(i).future_auth_token, StandardCharsets.UTF_8));
                     }
                     settings.logout_tokens.add(loginTokens.get(i).future_auth_token);
                     if (settings.logout_tokens.size() >= 20) {
@@ -3222,7 +3228,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             phoneInputData.phoneNumber = "+" + codeField.getText() + " " + phoneField.getText();
             phoneInputData.country = currentCountry;
             phoneInputData.patterns = phoneFormatMap.get(codeField.getText().toString());
+            final int attempt = ++phoneAttempt;
             int reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                if (attempt != phoneAttempt) {
+                    return;
+                }
+                clearPhoneTimeout();
                 nextPressed = false;
                 if (error == null) {
                     if (response instanceof TLRPC.TL_auth_sentCodeSuccess) {
@@ -3262,6 +3273,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                     needShowAlert(getString(R.string.RestorePasswordNoEmailTitle), error1.text);
                                 }
                             }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin);
+                        } else if ("API_ID_INVALID".equals(error.text) || "API_ID_PUBLISHED_FLOOD".equals(error.text)) {
+                            needShowAlert(getString(R.string.AppName), getString(BuildVars.hasCustomApi
+                                    ? R.string.QuickTelApiRejected : R.string.QuickTelApiSample));
                         } else if (error.text.contains("PHONE_NUMBER_INVALID")) {
                             needShowInvalidAlert(LoginActivity.this, phone, phoneInputData, false);
                         } else if (error.text.contains("PHONE_PASSWORD_FLOOD")) {
@@ -3288,6 +3302,22 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 }
             }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin | ConnectionsManager.RequestFlagTryDifferentDc | ConnectionsManager.RequestFlagEnableUnauthorized);
             needShowProgress(reqId);
+            if (activityMode == MODE_LOGIN) {
+                phoneTimeout = () -> {
+                    if (attempt != phoneAttempt || progressRequestId != reqId || currentViewNum != VIEW_PHONE_INPUT) {
+                        return;
+                    }
+                    clearPhoneTimeout();
+                    nextPressed = false;
+                    needHideProgress(true);
+                    int state = getConnectionsManager().getConnectionState();
+                    int message = state == ConnectionsManager.ConnectionStateWaitingForNetwork
+                            ? R.string.QuickTelOffline : state == ConnectionsManager.ConnectionStateConnectingToProxy
+                            ? R.string.QuickTelProxy : R.string.QuickTelTimeout;
+                    needShowAlert(getString(R.string.AppName), getString(message));
+                };
+                AndroidUtilities.runOnUIThread(phoneTimeout, 60000);
+            }
         }
 
         private boolean numberFilled;
@@ -3444,6 +3474,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         @Override
         public void onDestroyActivity() {
             super.onDestroyActivity();
+            clearPhoneTimeout();
             if (cancelRequestingPasskey != null) {
                 cancelRequestingPasskey.run();
                 cancelRequestingPasskey = null;
@@ -3477,7 +3508,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         // Automatic sign-in on the phone page: Firebase PNV when the server allows it,
         // the SIM supports it and the user agrees; otherwise (or when it fails) a passkey.
         private void requestFpnv() {
-            if (activityMode != MODE_LOGIN || requestedFpnv || fpnvDestroyed) {
+            if (!BuildVars.SUPPORTS_FPNV || activityMode != MODE_LOGIN || requestedFpnv || fpnvDestroyed) {
                 return;
             }
             final MessagesController messagesController = MessagesController.getInstance(currentAccount);
@@ -10475,7 +10506,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                             purpose.phone_number = phone;
                             purpose.premium_days = premium_days;
 
-                            FileLog.d("LoginBilling found \"" + product + "\" product, with currency=" + purpose.currency + " amount=" + purpose.amount + "; phone=" + phone + ", phone_code_hash=" + phoneHash);
+                            FileLog.d("LoginBilling found \"" + product + "\" product, with currency=" + purpose.currency + " amount=" + purpose.amount);
 
                             final TLRPC.TL_payments_canPurchaseStore req = new TLRPC.TL_payments_canPurchaseStore();
                             req.purpose = purpose;

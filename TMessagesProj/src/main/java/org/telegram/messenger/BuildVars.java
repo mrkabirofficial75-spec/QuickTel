@@ -41,8 +41,10 @@ public class BuildVars {
     public static boolean IS_BILLING_UNAVAILABLE = false;
 
     // works only on official app ids, disable on your forks
-    public static boolean SUPPORTS_PASSKEYS = true;
-    public static boolean SUPPORTS_FPNV = true;
+    public static boolean SUPPORTS_PASSKEYS = !BuildConfig.DEBUG;
+    public static boolean SUPPORTS_FPNV = !BuildConfig.DEBUG;
+
+    public static boolean hasCustomApi;
 
     // Optional debug-only Java resource supplied by CI outside the source tree.
     private static void loadDebugApiSettings() {
@@ -52,8 +54,14 @@ public class BuildVars {
             }
             java.util.Properties api = new java.util.Properties();
             api.load(in);
-            APP_ID = Integer.parseInt(api.getProperty("id"));
-            APP_HASH = api.getProperty("hash");
+            int id = Integer.parseInt(api.getProperty("id"));
+            String hash = api.getProperty("hash");
+            if (id <= 0 || hash == null || !hash.matches("[a-fA-F0-9]{32}")) {
+                throw new IllegalArgumentException();
+            }
+            APP_ID = id;
+            APP_HASH = hash;
+            hasCustomApi = true;
         } catch (java.io.IOException | IllegalArgumentException e) {
             throw new IllegalStateException("Invalid debug API configuration");
         }
