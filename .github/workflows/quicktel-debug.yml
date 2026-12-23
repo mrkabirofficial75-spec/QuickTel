@@ -17,14 +17,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 330
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - name: Use hosted Android SDK with JDK 21
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          df -h .
       - name: Prepare Android and pinned dependencies
         run: |
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;27.2.12479018' 'ndk;28.2.13676358'
@@ -48,7 +50,9 @@ jobs:
           PY
           echo "QUICKTEL_DEBUG_RESOURCES=$QUICKTEL_DEBUG_RESOURCES" >> "$GITHUB_ENV"
       - name: Build and test
-        run: ./gradlew --no-daemon --max-workers=3 -PquicktelSkipHuawei :TMessagesProj:testDebugUnitTest :TMessagesProj_App:assembleAfatDebug
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          ./gradlew --no-daemon --max-workers=3 -PquicktelSkipHuawei :TMessagesProj:testDebugUnitTest :TMessagesProj_App:assembleAfatDebug
       - name: Verify APK
         run: |
           set -euo pipefail
@@ -63,7 +67,7 @@ jobs:
             unzip -p QuickTel-debug.apk quicktel-api.properties | cmp -s - "$QUICKTEL_DEBUG_RESOURCES/quicktel-api.properties"
           fi
           sha256sum QuickTel-debug.apk > QuickTel-debug.apk.sha256
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: QuickTel-debug
           path: |
